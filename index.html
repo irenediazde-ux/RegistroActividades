@@ -165,17 +165,41 @@ async function tick(){
 $('scan').onclick=()=>stream?stopCam():startCam();
 
 // --- Excel ---
+function sheetName(n,used){
+  let b=(n||'Grupo').replace(/[\\\/\?\*\[\]:]/g,'-').slice(0,28),x=b,i=2;
+  while(used.has(x.toLowerCase()))x=b+'-'+(i++);
+  used.add(x.toLowerCase());return x;
+}
 $('xls').onclick=()=>{
   if(!st.recs.length){say('No hay registros para exportar.','warn');return}
-  const rows=st.recs.slice().reverse().map(r=>{
+  const recs=st.recs.slice().reverse(),wb=XLSX.utils.book_new(),used=new Set(['registros']);
+  const groups={};
+  recs.forEach(r=>{
+    const p=r.id.split('-'),g=p[0]||'SIN GRUPO',num=p[1]||'',ini=p.slice(2).join('-');
+    const G=groups[g]||(groups[g]={works:[],keys:[],stu:{}});
+    const wk=r.work.toLowerCase();
+    if(!G.keys.includes(wk)){G.keys.push(wk);G.works.push(r.work)}
+    const sk=ini||r.id;
+    const S=G.stu[sk]||(G.stu[sk]={ini,num,obs:{}});
+    S.num=num;S.obs[wk]=r.obs;
+  });
+  Object.keys(groups).sort().forEach(g=>{
+    const G=groups[g];
+    const list=Object.values(G.stu).sort((a,b)=>(+a.num||0)-(+b.num||0)||a.ini.localeCompare(b.ini));
+    const rows=list.map(S=>[g,isNaN(+S.num)||S.num===''?S.num:+S.num,S.ini,...G.keys.map(k=>S.obs[k]||'')]);
+    const ws=XLSX.utils.aoa_to_sheet([['Grupo','Lista','Iniciales',...G.works],...rows]);
+    ws['!cols']=[{wch:8},{wch:7},{wch:11},...G.works.map(()=>({wch:20}))];
+    XLSX.utils.book_append_sheet(wb,ws,sheetName(g,used));
+  });
+  const det=recs.map(r=>{
     const d=new Date(r.ts),p=r.id.split('-');
     return{Fecha:d.toLocaleDateString('es-MX'),Hora:d.toLocaleTimeString('es-MX'),
       Grupo:p[0]||'',Lista:p[1]||'',Iniciales:p.slice(2).join('-'),Código:r.id,
       Trabajo:r.work,Observación:r.obs};
   });
-  const ws=XLSX.utils.json_to_sheet(rows);
-  ws['!cols']=[{wch:11},{wch:10},{wch:8},{wch:7},{wch:10},{wch:14},{wch:30},{wch:13}];
-  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Registros');
+  const wd=XLSX.utils.json_to_sheet(det);
+  wd['!cols']=[{wch:11},{wch:10},{wch:8},{wch:7},{wch:10},{wch:14},{wch:30},{wch:13}];
+  XLSX.utils.book_append_sheet(wb,wd,'Registros');
   XLSX.writeFile(wb,'registro-trabajos-'+new Date().toISOString().slice(0,10)+'.xlsx');
 };
 $('clear').onclick=()=>{
