@@ -15,7 +15,7 @@ section{background:var(--card);border:1px solid var(--line);border-radius:10px;p
 label{display:block;font-weight:600;margin-bottom:6px}
 input[type=text]{width:100%;padding:11px;font-size:1rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 .seg{display:flex;gap:8px;margin-top:12px}
-.seg button{flex:1;padding:12px;border:2px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);font:600 1rem inherit;cursor:pointer}
+.seg button{flex:1;padding:12px 6px;border:2px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);font:600 1rem inherit;cursor:pointer}
 .seg button[aria-pressed=true]{border-color:var(--accent);background:var(--accent);color:#fff}
 button{font:inherit;cursor:pointer}
 .btn{padding:12px 16px;border:0;border-radius:8px;background:var(--accent);color:#fff;font-weight:600;width:100%}
@@ -36,6 +36,10 @@ li{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-top:1
 li small{color:var(--mute);display:block}
 li button{border:0;background:none;color:var(--warn);font-size:.85rem}
 .empty{color:var(--mute);padding:8px 0}
+details summary{font-weight:600;cursor:pointer}
+details p{color:var(--mute);font-size:.9rem;margin:8px 0}
+textarea{width:100%;height:140px;font:13px monospace;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.chk{display:block;margin-top:12px;font-weight:400}
 @media (prefers-reduced-motion:no-preference){#cam{transition:outline .15s}}
 </style>
 </head>
@@ -49,6 +53,7 @@ li button{border:0;background:none;color:var(--warn);font-size:.85rem}
   <div class="seg" role="group" aria-label="Observación">
     <button id="o1" aria-pressed="true">Completo</button>
     <button id="o2" aria-pressed="false">Incompleto</button>
+    <button id="o3" aria-pressed="false">Asistencia</button>
   </div>
 </section>
 
@@ -63,8 +68,18 @@ li button{border:0;background:none;color:var(--warn);font-size:.85rem}
 </section>
 
 <section>
+  <details>
+    <summary>Lista de estudiantes <span class="count" id="rinfo"></span></summary>
+    <p>Pega tres columnas desde Excel: <b>Grupo, Número de lista, Iniciales</b>. Así el Excel incluye a todos los estudiantes, aunque no hayan entregado. No pegues correos ni contraseñas.</p>
+    <textarea id="rost" placeholder="1A&#9;1&#9;A_B_K"></textarea>
+    <button class="btn" id="rsave" style="margin-top:8px">Guardar lista</button>
+  </details>
+</section>
+
+<section>
   <div class="top"><strong>Registros</strong><span class="count" id="count"></span></div>
   <ul id="list"></ul>
+  <label class="chk"><input type="checkbox" id="fill" checked> Escribir «Sin revisar» en las celdas vacías del Excel</label>
   <div class="row">
     <button class="btn" id="xls">Descargar Excel</button>
     <button class="btn alt" id="clear">Vaciar</button>
@@ -77,13 +92,13 @@ li button{border:0;background:none;color:var(--warn);font-size:.85rem}
 <script>
 const $=id=>document.getElementById(id);
 const KEY='registro-trabajos-v1';
-let st={work:'',obs:'Completo',recs:[]};
+let st={work:'',obs:'Completo',recs:[],roster:[]};
 try{const s=localStorage.getItem(KEY);if(s)st=Object.assign(st,JSON.parse(s))}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){say('No se pudo guardar en este navegador.','warn')}};
 
 function say(t,c){const m=$('msg');m.textContent=t;m.className=c||''}
-function setObs(o){st.obs=o;$('o1').setAttribute('aria-pressed',o==='Completo');$('o2').setAttribute('aria-pressed',o==='Incompleto');save()}
-$('o1').onclick=()=>setObs('Completo');$('o2').onclick=()=>setObs('Incompleto');
+function setObs(o){st.obs=o;$('o1').setAttribute('aria-pressed',o==='Completo');$('o2').setAttribute('aria-pressed',o==='Incompleto');$('o3').setAttribute('aria-pressed',o==='Asistencia');save()}
+$('o1').onclick=()=>setObs('Completo');$('o2').onclick=()=>setObs('Incompleto');$('o3').onclick=()=>setObs('Asistencia');
 $('work').value=st.work;$('work').oninput=e=>{st.work=e.target.value;save()};
 setObs(st.obs);
 
@@ -117,6 +132,26 @@ render();
 
 $('add').onclick=()=>{if(register($('manual').value))$('manual').value=''};
 $('manual').onkeydown=e=>{if(e.key==='Enter')$('add').click()};
+
+// --- Lista de estudiantes ---
+function rosterInfo(){
+  const g=new Set(st.roster.map(r=>r.g));
+  $('rinfo').textContent=st.roster.length?'· '+st.roster.length+' estudiantes en '+g.size+' grupo'+(g.size===1?'':'s'):'· sin cargar';
+  $('rost').value=st.roster.map(r=>[r.g,r.num,r.ini].join('\t')).join('\n');
+}
+$('rsave').onclick=()=>{
+  const out=[],bad=[];
+  $('rost').value.split(/\r?\n/).forEach((l,n)=>{
+    if(!l.trim())return;
+    const p=(l.includes('\t')?l.split('\t'):l.trim().split(/\s+/)).map(x=>x.trim());
+    if(/^grupo$/i.test(p[0]))return;
+    if(p.length<3||!p[0]||!p[1]||!p[2]||isNaN(+p[1])){bad.push(n+1);return}
+    out.push({g:p[0].toUpperCase(),num:String(+p[1]).padStart(2,'0'),ini:p[2].toUpperCase()});
+  });
+  if(bad.length){say('Revisa las líneas de la lista: '+bad.join(', '),'warn');return}
+  st.roster=out;save();rosterInfo();say('Lista guardada: '+out.length+' estudiantes.','ok');
+};
+rosterInfo();
 
 // --- Escáner ---
 let stream=null,raf=0,last={c:'',t:0},det=null;
@@ -173,7 +208,11 @@ function sheetName(n,used){
 $('xls').onclick=()=>{
   if(!st.recs.length){say('No hay registros para exportar.','warn');return}
   const recs=st.recs.slice().reverse(),wb=XLSX.utils.book_new(),used=new Set(['registros']);
-  const groups={};
+  const groups={},fill=$('fill').checked?'Sin revisar':'';
+  st.roster.forEach(r=>{
+    const G=groups[r.g]||(groups[r.g]={works:[],keys:[],stu:{}});
+    G.stu[r.ini]={ini:r.ini,num:r.num,obs:{},inR:true};
+  });
   recs.forEach(r=>{
     const p=r.id.split('-'),g=p[0]||'SIN GRUPO',num=p[1]||'',ini=p.slice(2).join('-');
     const G=groups[g]||(groups[g]={works:[],keys:[],stu:{}});
@@ -181,12 +220,12 @@ $('xls').onclick=()=>{
     if(!G.keys.includes(wk)){G.keys.push(wk);G.works.push(r.work)}
     const sk=ini||r.id;
     const S=G.stu[sk]||(G.stu[sk]={ini,num,obs:{}});
-    S.num=num;S.obs[wk]=r.obs;
+    if(!S.inR)S.num=num;S.obs[wk]=r.obs;
   });
   Object.keys(groups).sort().forEach(g=>{
     const G=groups[g];
     const list=Object.values(G.stu).sort((a,b)=>(+a.num||0)-(+b.num||0)||a.ini.localeCompare(b.ini));
-    const rows=list.map(S=>[g,isNaN(+S.num)||S.num===''?S.num:+S.num,S.ini,...G.keys.map(k=>S.obs[k]||'')]);
+    const rows=list.map(S=>[g,isNaN(+S.num)||S.num===''?S.num:+S.num,S.ini,...G.keys.map(k=>S.obs[k]==='Asistencia'?1:(S.obs[k]||fill))]);
     const ws=XLSX.utils.aoa_to_sheet([['Grupo','Lista','Iniciales',...G.works],...rows]);
     ws['!cols']=[{wch:8},{wch:7},{wch:11},...G.works.map(()=>({wch:20}))];
     XLSX.utils.book_append_sheet(wb,ws,sheetName(g,used));
